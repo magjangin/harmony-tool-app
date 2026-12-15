@@ -1,0 +1,147 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:HarmonyToolApp.ViewModels"
+        xmlns:models="using:HarmonyToolApp.Models"
+        x:Class="HarmonyToolApp.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="Harmony Tool App (MelonLoader 0Harmony / MonoMod 충돌 패처)"
+        Width="980" Height="680" MinWidth="820" MinHeight="560"
+        WindowStartupLocation="CenterScreen">
+
+    <Grid RowDefinitions="Auto,*,Auto" Margin="14">
+        <!-- Header -->
+        <Border Grid.Row="0" Background="#1E2430" CornerRadius="8" Padding="14,10" Margin="0,0,0,10">
+            <StackPanel Spacing="2">
+                <TextBlock Text="Harmony Tool App v1.0" FontSize="18" FontWeight="Bold" Foreground="#E6EDF3"/>
+                <TextBlock Text="Unity Mono 게임의 내장 0Harmony / MonoMod 버전 충돌 탐지 및 Loader.cfg 자동 일괄 패치"
+                           FontSize="12" Foreground="#9BA7B4"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Main Tabs -->
+        <TabControl Grid.Row="1" SelectedIndex="{Binding SelectedTabIndex}">
+
+            <!-- TAB 0: Steam Library Batch Scan & Auto Patch -->
+            <TabItem Header="Steam 라이브러리 일괄 스캔 &amp; 패치">
+                <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="0,10,0,0" RowSpacing="10">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
+                        <TextBox Grid.Column="0" Text="{Binding LibraryCommonPath}" PlaceholderText="Steam steamapps\common 폴더 경로"/>
+                        <Button Grid.Column="1" Content="폴더 선택..." Click="OnBrowseLibraryDirClick"/>
+                        <Button Grid.Column="2" Content="일괄 스캔" Command="{Binding ScanLibraryCommand}"
+                                Classes="accent" IsEnabled="{Binding !IsScanningLibrary}"/>
+                        <Button Grid.Column="3" Content="취소" Command="{Binding CancelLibraryScanCommand}"
+                                IsEnabled="{Binding IsScanningLibrary}"/>
+                    </Grid>
+
+                    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                        <CheckBox Grid.Column="0" Content="충돌 게임만 표시" IsChecked="{Binding OnlyShowConflicts}"/>
+                        <ProgressBar Grid.Column="1" Minimum="0" Maximum="{Binding ScanTotal}" Value="{Binding ScanDone}"
+                                     Height="10" VerticalAlignment="Center" IsVisible="{Binding IsScanningLibrary}"/>
+                        <TextBlock Grid.Column="2" Text="{Binding LibraryScanSummary}" VerticalAlignment="Center" FontSize="12" Foreground="#9BA7B4"/>
+                    </Grid>
+
+                    <Border Grid.Row="2" Background="#141820" BorderBrush="#2E3746" BorderThickness="1" CornerRadius="8" Padding="8">
+                        <ListBox ItemsSource="{Binding FilteredLibraryGames}" SelectedItem="{Binding SelectedLibraryGame}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate DataType="models:GameHarmonyReport">
+                                    <Grid ColumnDefinitions="200,150,*" ColumnSpacing="10" Margin="2,3">
+                                        <TextBlock Grid.Column="0" Text="{Binding GameName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding StatusText}" Foreground="#79C0FF" FontSize="12"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding ConflictSummary}" Foreground="#B8C2CC" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
+
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                        <Button Content="미패치 충돌 게임 일괄 자동 패치" Command="{Binding BatchApplyPatchCommand}"
+                                IsEnabled="{Binding CanBatchPatch}" Classes="accent"/>
+                        <Button Content="선택한 게임 상세 보기" Command="{Binding InspectSelectedLibraryGameCommand}"
+                                IsEnabled="{Binding SelectedLibraryGame, Converter={x:Static ObjectConverters.IsNotNull}}"/>
+                    </StackPanel>
+                </Grid>
+            </TabItem>
+
+            <!-- TAB 1: Single Game Inspect & Patch -->
+            <TabItem Header="단일 게임 검사 &amp; 패치">
+                <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="0,10,0,0" RowSpacing="10">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                        <TextBox Grid.Column="0" Text="{Binding GameDirPath}" PlaceholderText="게임 설치 폴더 경로 (예: H:\steam\steamapps\common\Haste)"/>
+                        <Button Grid.Column="1" Content="폴더 선택..." Click="OnBrowseGameDirClick"/>
+                        <Button Grid.Column="2" Content="버전 검사" Command="{Binding ScanSingleGameCommand}"
+                                Classes="accent" IsEnabled="{Binding !IsBusy}"/>
+                    </Grid>
+
+                    <Border Grid.Row="1" Background="#1A1F29" BorderBrush="#2E3746" BorderThickness="1" CornerRadius="8" Padding="12"
+                            IsVisible="{Binding HasCurrentReport}">
+                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto" RowSpacing="6" ColumnSpacing="12">
+                            <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="10">
+                                <TextBlock Text="{Binding CurrentReport.GameName}" FontSize="16" FontWeight="Bold"/>
+                                <Border Background="#2D3A4F" CornerRadius="4" Padding="8,2">
+                                    <TextBlock Text="{Binding CurrentReport.StatusText}" FontSize="12" FontWeight="SemiBold"/>
+                                </Border>
+                            </StackPanel>
+
+                            <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                <Button Content="Loader.cfg 패치" Command="{Binding ApplyPatchCommand}"
+                                        IsEnabled="{Binding CanApplyPatch}" Classes="accent"/>
+                                <Button Content="롤백(복원)" Command="{Binding RollbackPatchCommand}"
+                                        IsEnabled="{Binding CanRollback}"/>
+                                <Button Content="Loader.cfg 열기" Command="{Binding OpenLoaderCfgCommand}"/>
+                            </StackPanel>
+
+                            <TextBlock Grid.Row="1" Grid.ColumnSpan="2" FontSize="12" Foreground="#B8C2CC">
+                                <Run Text="MelonLoader 런타임: " FontWeight="SemiBold"/>
+                                <Run Text="{Binding RuntimeDisplay}"/>
+                            </TextBlock>
+
+                            <TextBlock Grid.Row="2" Grid.ColumnSpan="2" FontSize="12" Foreground="#B8C2CC" TextWrapping="Wrap">
+                                <Run Text="현재 mono_search_path_override: " FontWeight="SemiBold"/>
+                                <Run Text="{Binding CurrentOverrideDisplay}"/>
+                            </TextBlock>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="2" Background="#141820" BorderBrush="#2E3746" BorderThickness="1" CornerRadius="8" Padding="10">
+                        <Grid RowDefinitions="Auto,*">
+                            <Grid Grid.Row="0" ColumnDefinitions="64,210,120,120,*" Margin="4,0,4,6">
+                                <TextBlock Grid.Column="0" Text="상태" FontWeight="Bold" FontSize="12" Foreground="#9BA7B4"/>
+                                <TextBlock Grid.Column="1" Text="어셈블리" FontWeight="Bold" FontSize="12" Foreground="#9BA7B4"/>
+                                <TextBlock Grid.Column="2" Text="게임 Managed" FontWeight="Bold" FontSize="12" Foreground="#9BA7B4"/>
+                                <TextBlock Grid.Column="3" Text="MelonLoader" FontWeight="Bold" FontSize="12" Foreground="#9BA7B4"/>
+                                <TextBlock Grid.Column="4" Text="상세" FontWeight="Bold" FontSize="12" Foreground="#9BA7B4"/>
+                            </Grid>
+
+                            <ScrollViewer Grid.Row="1">
+                                <ItemsControl ItemsSource="{Binding CurrentConflicts}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="models:HarmonyConflict">
+                                            <Border Background="#1B212C" CornerRadius="4" Padding="6,6" Margin="0,2">
+                                                <Grid ColumnDefinitions="64,210,120,120,*">
+                                                    <TextBlock Grid.Column="0" Text="{Binding SeverityBadge}" FontWeight="Bold" FontSize="12"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding AssemblyName}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                                    <TextBlock Grid.Column="2" Text="{Binding GameAssemblyVersion}" FontSize="12"/>
+                                                    <TextBlock Grid.Column="3" Text="{Binding MelonAssemblyVersion}" FontSize="12"/>
+                                                    <TextBlock Grid.Column="4" Text="{Binding Reason}" FontSize="12" Foreground="#B8C2CC" TextWrapping="Wrap"/>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Grid.Row="3" FontSize="11" Foreground="#8B949E"
+                               Text="※ 패치 적용 시 UserData/Loader.cfg가 자동 백업되며, 기존 mono_search_path_override 항목은 세미콜론(;)으로 유지됩니다."/>
+                </Grid>
+            </TabItem>
+        </TabControl>
+
+        <!-- Status Bar -->
+        <Border Grid.Row="2" Background="#161B22" CornerRadius="6" Padding="10,6" Margin="0,10,0,0">
+            <TextBlock Text="{Binding StatusMessage}" FontSize="12" Foreground="#C9D1D9" TextTrimming="CharacterEllipsis"/>
+        </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,261 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using HarmonyToolApp.Models;
+using HarmonyToolApp.Services;
+
+namespace HarmonyToolApp.ViewModels;
+
+public partial class MainWindowViewModel : ObservableObject
+{
+    private readonly HarmonyConflictScanner _scanner = new();
+    private readonly LoaderCfgPatcher _patcher = new();
+
+    private readonly List<GameHarmonyReport> _allLibraryReports = [];
+    private CancellationTokenSource? _libraryScanCts;
+
+    [ObservableProperty] private int _selectedTabIndex;
+    [ObservableProperty] private string _statusMessage = "Steam 라이브러리를 스캔하거나 단일 게임 폴더를 선택하세요.";
+
+    // Tab 0: Steam Library scan & batch patch
+    [ObservableProperty] private string _libraryCommonPath = "";
+    [ObservableProperty] private bool _onlyShowConflicts = true;
+    [ObservableProperty] private bool _isScanningLibrary;
+    [ObservableProperty] private int _scanDone;
+    [ObservableProperty] private int _scanTotal = 1;
+    [ObservableProperty] private string _libraryScanSummary = "아직 스캔하지 않았습니다.";
+    [ObservableProperty] private GameHarmonyReport? _selectedLibraryGame;
+
+    public ObservableCollection<GameHarmonyReport> FilteredLibraryGames { get; } = [];
+    public bool CanBatchPatch => FilteredLibraryGames.Any(r => r.HasMelonLoader && r.MelonRuntimeDir != null && !r.IsAlreadyPatched && r.NeedsPatch);
+
+    // Tab 1: Single game
+    [ObservableProperty] private string _gameDirPath = @"H:\steam\steamapps\common\Haste";
+    [ObservableProperty] private GameHarmonyReport? _currentReport;
+    [ObservableProperty] private bool _isBusy;
+
+    public ObservableCollection<HarmonyConflict> CurrentConflicts { get; } = [];
+    public ObservableCollection<PatchBackupInfo> CurrentBackups { get; } = [];
+
+    public bool HasCurrentReport => CurrentReport != null;
+    public bool CanApplyPatch => CurrentReport is { IsMonoGame: true, MelonRuntimeDir: not null };
+    public bool CanRollback => CurrentReport is { HasMelonLoader: true } && (CurrentReport.IsAlreadyPatched || CurrentBackups.Count > 0);
+    public string CurrentOverrideDisplay => string.IsNullOrWhiteSpace(CurrentReport?.CurrentMonoSearchPathOverride)
+        ? "(비어 있음)"
+        : CurrentReport!.CurrentMonoSearchPathOverride!;
+    public string RuntimeDisplay => CurrentReport?.MelonRuntimeName != null
+        ? $"{CurrentReport.MelonRuntimeName} ({CurrentReport.MelonRuntimeDir})"
+        : (CurrentReport?.HasMelonLoader == true ? "런타임 폴더 미발견" : "MelonLoader 미설치");
+
+    public MainWindowViewModel()
+    {
+        var discovered = HarmonyConflictScanner.DiscoverSteamCommonDirs();
+        if (discovered.Count > 0)
+            LibraryCommonPath = discovered[0];
+    }
+
+    partial void OnCurrentReportChanged(GameHarmonyReport? value)
+    {
+        CurrentConflicts.Clear();
+        CurrentBackups.Clear();
+
+        if (value != null)
+        {
+            foreach (var c in value.Conflicts)
+                CurrentConflicts.Add(c);
+            foreach (var b in _patcher.GetBackups(value.GameDir))
+                CurrentBackups.Add(b);
+        }
+
+        OnPropertyChanged(nameof(HasCurrentReport));
+        OnPropertyChanged(nameof(CanApplyPatch));
+        OnPropertyChanged(nameof(CanRollback));
+        OnPropertyChanged(nameof(CurrentOverrideDisplay));
+        OnPropertyChanged(nameof(RuntimeDisplay));
+    }
+
+    partial void OnOnlyShowConflictsChanged(bool value) => RefreshLibraryFilter();
+
+    [RelayCommand]
+    private async Task ScanLibraryAsync()
+    {
+        if (string.IsNullOrWhiteSpace(LibraryCommonPath) || !Directory.Exists(LibraryCommonPath))
+        {
+            StatusMessage = "유효한 Steam common 폴더 경로를 입력하세요.";
+            return;
+        }
+
+        _libraryScanCts?.Cancel();
+        _libraryScanCts = new CancellationTokenSource();
+
+        IsScanningLibrary = true;
+        _allLibraryReports.Clear();
+        FilteredLibraryGames.Clear();
+        ScanDone = 0;
+        ScanTotal = 1;
+        StatusMessage = "Steam 라이브러리 스캔 중...";
+
+        try
+        {
+            var progress = new Progress<(int Done, int Total, string CurrentGame)>(p =>
+            {
+                ScanDone = p.Done;
+                ScanTotal = Math.Max(1, p.Total);
+                StatusMessage = $"스캔 중 ({p.Done}/{p.Total}): {p.CurrentGame}";
+            });
+
+            var results = await _scanner.ScanLibraryAsync(LibraryCommonPath, progress, _libraryScanCts.Token);
+            _allLibraryReports.AddRange(results);
+            RefreshLibraryFilter();
+
+            int conflictCount = results.Count(r => r.NeedsPatch);
+            int unpatchedCount = results.Count(r => r.HasMelonLoader && r.NeedsPatch && !r.IsAlreadyPatched);
+            LibraryScanSummary = $"Mono {results.Count}개 중 Harmony/MonoMod 충돌 {conflictCount}개 (미패치 {unpatchedCount}개)";
+            StatusMessage = $"스캔 완료 — {LibraryScanSummary}";
+        }
+        catch (OperationCanceledException)
+        {
+            StatusMessage = "스캔이 취소되었습니다.";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"스캔 오류: {ex.Message}";
+        }
+        finally
+        {
+            IsScanningLibrary = false;
+        }
+    }
+
+    [RelayCommand]
+    private void CancelLibraryScan() => _libraryScanCts?.Cancel();
+
+    [RelayCommand]
+    private async Task BatchApplyPatchAsync()
+    {
+        var targets = FilteredLibraryGames
+            .Where(r => r.HasMelonLoader && r.MelonRuntimeDir != null && !r.IsAlreadyPatched && r.NeedsPatch)
+            .ToList();
+
+        if (targets.Count == 0)
+        {
+            StatusMessage = "일괄 패치할 미패치 충돌 게임이 없습니다.";
+            return;
+        }
+
+        IsScanningLibrary = true;
+        int ok = 0;
+        int fail = 0;
+        try
+        {
+            await Task.Run(() =>
+            {
+                foreach (var target in targets)
+                {
+                    var res = _patcher.ApplyPatch(target.GameDir, target.MelonRuntimeDir!);
+                    if (res.Success) ok++;
+                    else fail++;
+
+                    var refreshed = _scanner.ScanGame(target.GameDir);
+                    int idx = _allLibraryReports.FindIndex(r => string.Equals(r.GameDir, target.GameDir, StringComparison.OrdinalIgnoreCase));
+                    if (idx >= 0) _allLibraryReports[idx] = refreshed;
+                }
+            });
+
+            RefreshLibraryFilter();
+            StatusMessage = $"일괄 패치 완료 — 성공 {ok}개, 실패 {fail}개";
+        }
+        finally
+        {
+            IsScanningLibrary = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task InspectSelectedLibraryGameAsync()
+    {
+        if (SelectedLibraryGame == null) return;
+        GameDirPath = SelectedLibraryGame.GameDir;
+        SelectedTabIndex = 1;
+        await ScanSingleGameAsync();
+    }
+
+    [RelayCommand]
+    private async Task ScanSingleGameAsync()
+    {
+        if (string.IsNullOrWhiteSpace(GameDirPath) || !Directory.Exists(GameDirPath))
+        {
+            StatusMessage = "유효한 게임 폴더 경로를 입력하세요.";
+            return;
+        }
+
+        IsBusy = true;
+        StatusMessage = $"검사 중: {GameDirPath}";
+        try
+        {
+            var report = await Task.Run(() => _scanner.ScanGame(GameDirPath));
+            CurrentReport = report;
+            StatusMessage = $"검사 완료 — {report.GameName}: {report.StatusText}";
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"검사 실패: {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task ApplyPatchAsync()
+    {
+        if (CurrentReport == null || string.IsNullOrWhiteSpace(CurrentReport.MelonRuntimeDir))
+        {
+            StatusMessage = "패치할 MelonLoader 런타임 폴더(net35/net472)가 없습니다.";
+            return;
+        }
+
+        var result = await Task.Run(() => _patcher.ApplyPatch(CurrentReport.GameDir, CurrentReport.MelonRuntimeDir));
+        StatusMessage = result.Message;
+        await ScanSingleGameAsync();
+    }
+
+    [RelayCommand]
+    private async Task RollbackPatchAsync()
+    {
+        if (CurrentReport == null) return;
+
+        var result = await Task.Run(() => _patcher.RemovePatch(CurrentReport.GameDir, CurrentReport.MelonRuntimeDir));
+        StatusMessage = result.Message;
+        await ScanSingleGameAsync();
+    }
+
+    [RelayCommand]
+    private void OpenLoaderCfg()
+    {
+        if (CurrentReport == null) return;
+        string path = Path.Combine(CurrentReport.GameDir, "UserData", "Loader.cfg");
+        if (!File.Exists(path))
+        {
+            StatusMessage = $"파일을 찾을 수 없습니다: {path}";
+            return;
+        }
+
+        Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
+    }
+
+    private void RefreshLibraryFilter()
+    {
+        FilteredLibraryGames.Clear();
+        IEnumerable<GameHarmonyReport> source = OnlyShowConflicts
+            ? _allLibraryReports.Where(r => r.NeedsPatch)
+            : _allLibraryReports;
+
+        foreach (var item in source)
+            FilteredLibraryGames.Add(item);
+
+        OnPropertyChanged(nameof(CanBatchPatch));
+    }
+}
