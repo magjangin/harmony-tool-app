@@ -1,3 +1,5 @@
+[한국어](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
+
 # Harmony Tool App (`harmony-tool-app`)
 
 Unity Mono 게임(`*_Data/Managed`)에 내장된 **`0Harmony` / `MonoMod`** 가 **MelonLoader** 동봉 HarmonyX(2.10.x) / MonoMod(22.x)와 버전 충돌을 일으킬 때 이를 자동 탐지하고, **`UserData/Loader.cfg`의 `mono_search_path_override`** 를 원클릭으로 일괄 패치·롤백해 주는 오프라인 Avalonia 데스크톱 도구입니다.
