@@ -87,6 +87,35 @@ public sealed class LoaderCfgPatcherTests : IDisposable
     }
 
     [Fact]
+    public void RemovePatch_AfterApplyingTwice_RestoresTheUnpatchedState()
+    {
+        string cfgPath = Path.Combine(_tempDir, "UserData", "Loader.cfg");
+        File.WriteAllText(cfgPath, "[unityengine]\nmono_search_path_override = \"C:\\\\CustomLibs\"\n");
+
+        _patcher.ApplyPatch(_tempDir, _runtimeDir);
+        _patcher.ApplyPatch(_tempDir, _runtimeDir);
+        Assert.Single(_patcher.GetBackups(_tempDir));
+
+        _patcher.RemovePatch(_tempDir, _runtimeDir);
+        Assert.Equal("C:\\CustomLibs", _patcher.ReadMonoSearchPathOverride(cfgPath));
+    }
+
+    [Fact]
+    public void RemovePatch_SkipsBackupsThatAlreadyContainThePatch()
+    {
+        string cfgPath = Path.Combine(_tempDir, "UserData", "Loader.cfg");
+        File.WriteAllText(cfgPath, "[unityengine]\nmono_search_path_override = \"\"\n");
+        _patcher.ApplyPatch(_tempDir, _runtimeDir);
+
+        string stale = cfgPath + ".harmony-backup-29990101-000000.bak";
+        File.Copy(cfgPath, stale);
+        File.SetLastWriteTimeUtc(stale, DateTime.UtcNow.AddMinutes(1));
+
+        _patcher.RemovePatch(_tempDir, _runtimeDir);
+        Assert.Equal("", _patcher.ReadMonoSearchPathOverride(cfgPath));
+    }
+
+    [Fact]
     public void ApplyPatch_HandlesReadOnlyLoaderCfg()
     {
         string cfgPath = Path.Combine(_tempDir, "UserData", "Loader.cfg");

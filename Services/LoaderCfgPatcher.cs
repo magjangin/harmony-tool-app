@@ -60,6 +60,12 @@ public sealed class LoaderCfgPatcher
             return new PatchResult(true, "UserData/Loader.cfg를 생성하고 mono_search_path_override를 설정했습니다.", null, normalizedTarget);
         }
 
+        // 이미 적용된 파일을 다시 백업하면 "패치된 상태"가 최신 백업이 되어 되돌리기가 통하지 않는다.
+        string? currentValue = ReadMonoSearchPathOverride(loaderCfgPath);
+        string? firstSegment = currentValue?.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).FirstOrDefault();
+        if (firstSegment != null && string.Equals(NormalizePath(firstSegment), NormalizePath(normalizedTarget), StringComparison.OrdinalIgnoreCase))
+            return new PatchResult(true, "이미 적용되어 있어 바꾸지 않았습니다.", null, currentValue);
+
         EnsureWritable(loaderCfgPath);
 
         string originalContent = File.ReadAllText(loaderCfgPath, Encoding.UTF8);
@@ -121,10 +127,11 @@ public sealed class LoaderCfgPatcher
         if (!File.Exists(loaderCfgPath))
             return new PatchResult(false, "UserData/Loader.cfg 파일이 존재하지 않습니다.", null, null);
 
-        var backups = GetBackups(gameDir);
-        if (backups.Count > 0)
+        // 예전 판이 패치된 상태로 남긴 백업은 건너뛰고, 우리 경로가 없는 가장 최근 백업을 쓴다.
+        var latest = GetBackups(gameDir).FirstOrDefault(b =>
+            string.IsNullOrWhiteSpace(melonRuntimeDir) || !IsPathIncluded(ReadMonoSearchPathOverride(b.FilePath), melonRuntimeDir));
+        if (latest != null)
         {
-            var latest = backups[0];
             EnsureWritable(loaderCfgPath);
             File.Copy(latest.FilePath, loaderCfgPath, overwrite: true);
             string? restoredVal = ReadMonoSearchPathOverride(loaderCfgPath);

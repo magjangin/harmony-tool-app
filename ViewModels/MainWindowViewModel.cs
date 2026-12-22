@@ -153,13 +153,20 @@ public partial class MainWindowViewModel : ObservableObject
             {
                 foreach (var target in targets)
                 {
-                    var res = _patcher.ApplyPatch(target.GameDir, target.MelonRuntimeDir!);
-                    if (res.Success) ok++;
-                    else fail++;
+                    try
+                    {
+                        var res = _patcher.ApplyPatch(target.GameDir, target.MelonRuntimeDir!);
+                        if (res.Success) ok++;
+                        else fail++;
 
-                    var refreshed = _scanner.ScanGame(target.GameDir);
-                    int idx = _allLibraryReports.FindIndex(r => string.Equals(r.GameDir, target.GameDir, StringComparison.OrdinalIgnoreCase));
-                    if (idx >= 0) _allLibraryReports[idx] = refreshed;
+                        var refreshed = _scanner.ScanGame(target.GameDir);
+                        int idx = _allLibraryReports.FindIndex(r => string.Equals(r.GameDir, target.GameDir, StringComparison.OrdinalIgnoreCase));
+                        if (idx >= 0) _allLibraryReports[idx] = refreshed;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        fail++; // 실행 중인 게임이 설정 파일을 잡고 있어도 나머지는 계속한다
+                    }
                 }
             });
 
@@ -217,9 +224,8 @@ public partial class MainWindowViewModel : ObservableObject
             return;
         }
 
-        var result = await Task.Run(() => _patcher.ApplyPatch(CurrentReport.GameDir, CurrentReport.MelonRuntimeDir));
-        StatusMessage = result.Message;
-        await ScanSingleGameAsync();
+        var report = CurrentReport;
+        await RunPatchAsync(() => _patcher.ApplyPatch(report.GameDir, report.MelonRuntimeDir!));
     }
 
     [RelayCommand]
@@ -227,9 +233,25 @@ public partial class MainWindowViewModel : ObservableObject
     {
         if (CurrentReport == null) return;
 
-        var result = await Task.Run(() => _patcher.RemovePatch(CurrentReport.GameDir, CurrentReport.MelonRuntimeDir));
-        StatusMessage = result.Message;
+        var report = CurrentReport;
+        await RunPatchAsync(() => _patcher.RemovePatch(report.GameDir, report.MelonRuntimeDir));
+    }
+
+    /// <summary>패치 후 다시 검사한다. 검사 문구가 패치 결과를 덮어쓰지 않게 결과를 마지막에 보여 준다.</summary>
+    private async Task RunPatchAsync(Func<PatchResult> patch)
+    {
+        string message;
+        try
+        {
+            message = (await Task.Run(patch)).Message;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            message = $"Loader.cfg를 고치지 못했습니다(게임을 끄고 다시 시도): {ex.Message}";
+        }
+
         await ScanSingleGameAsync();
+        StatusMessage = message;
     }
 
     [RelayCommand]
@@ -243,7 +265,10 @@ public partial class MainWindowViewModel : ObservableObject
             return;
         }
 
-        Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
+        // .cfg는 연결된 프로그램이 없는 PC가 많아 셸로 열면 예외가 난다.
+        var notepad = new ProcessStartInfo("notepad.exe") { UseShellExecute = false };
+        notepad.ArgumentList.Add(path);
+        using var _ = Process.Start(notepad);
     }
 
     private void RefreshLibraryFilter()
