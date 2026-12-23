@@ -20,7 +20,7 @@
   - **이미 적용된 파일은 다시 백업하지 않는다.** 두 번 적용하면 "패치된 상태"가 최신 백업이 되어 되돌리기가 통하지 않았다. 예전 판이 남긴 그런 백업은 롤백할 때 건너뛴다.
   - 일괄 패치는 한 게임의 파일 오류(게임 실행 중 등)를 실패로 세고 나머지를 계속한다.
 - [ViewModels/MainWindowViewModel.cs](ViewModels/MainWindowViewModel.cs) & [Views/MainWindow.axaml](Views/MainWindow.axaml):
-  - 2개 탭: ① Steam 라이브러리 일괄 스캔 & 일괄 자동 패치(기본 탭) ② 단일 게임 검사 & 패치/롤백.
+  - 2개 탭: ① 설치된 게임 모두 보기(일괄 스캔·자동 패치, 기본 탭) ② 게임 하나만 보기(검사·패치·롤백).
 
 ## 빌드 · 테스트 · 실행
 
@@ -31,3 +31,10 @@ dotnet run --project "HarmonyToolApp.csproj" -c Release
 ```
 
 - 실행 파일: `bin\Release\net8.0\HarmonyToolApp.exe`
+
+## 화면 모양 (2026-12-23)
+
+- 탭 이름: "설치된 게임 모두 보기"(예전 Steam 라이브러리 일괄 스캔 & 패치), "게임 하나만 보기"(예전 단일 게임 검사 & 패치).
+- `Styles/Hwa.axaml`은 도구 31곳이 함께 쓰는 공통 모양이다(버튼·탭 크기, 카드, 순서 번호, 빈 목록 안내). **이 저장소에서만 고치지 말 것.** 이 도구에만 필요한 모양은 `App.axaml`이나 화면 파일에 둔다. 강조색과 바탕색은 `App.axaml`의 `FluentTheme.Palettes`에 있다.
+- 빈 목록에는 다음에 할 일을 적는다(`StackPanel Classes="empty"`). 목록 항목 수 바인딩은 `IsVisible="{Binding !#목록이름.ItemCount}"`.
+- 화면 확인은 Avalonia.Headless로 실제 앱을 창 없이 띄워 그림으로 뽑아서 했다(어두운 테마). 마우스로 직접 눌러 보는 실기는 하지 않았다.

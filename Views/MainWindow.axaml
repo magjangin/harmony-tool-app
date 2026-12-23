@@ -12,7 +12,7 @@
         <!-- Header -->
         <Border Grid.Row="0" Background="#1E2430" CornerRadius="8" Padding="14,10" Margin="0,0,0,10">
             <StackPanel Spacing="2">
-                <TextBlock Text="Harmony Tool App v1.0" FontSize="18" FontWeight="Bold" Foreground="#E6EDF3"/>
+                <TextBlock Text="Harmony Tool App" FontSize="18" FontWeight="Bold" Foreground="#E6EDF3"/>
                 <TextBlock Text="Unity Mono 게임의 내장 0Harmony / MonoMod 버전 충돌 탐지 및 Loader.cfg 자동 일괄 패치"
                            FontSize="12" Foreground="#9BA7B4"/>
             </StackPanel>
@@ -22,7 +22,7 @@
         <TabControl Grid.Row="1" SelectedIndex="{Binding SelectedTabIndex}">
 
             <!-- TAB 0: Steam Library Batch Scan & Auto Patch -->
-            <TabItem Header="Steam 라이브러리 일괄 스캔 &amp; 패치">
+            <TabItem Header="설치된 게임 모두 보기">
                 <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="0,10,0,0" RowSpacing="10">
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
                         <TextBox Grid.Column="0" Text="{Binding LibraryCommonPath}" PlaceholderText="Steam steamapps\common 폴더 경로"/>
@@ -41,7 +41,8 @@
                     </Grid>
 
                     <Border Grid.Row="2" Background="#141820" BorderBrush="#2E3746" BorderThickness="1" CornerRadius="8" Padding="8">
-                        <ListBox ItemsSource="{Binding FilteredLibraryGames}" SelectedItem="{Binding SelectedLibraryGame}">
+                        <Panel>
+                        <ListBox x:Name="LibraryList" ItemsSource="{Binding FilteredLibraryGames}" SelectedItem="{Binding SelectedLibraryGame}" Background="Transparent">
                             <ListBox.ItemTemplate>
                                 <DataTemplate DataType="models:GameHarmonyReport">
                                     <Grid ColumnDefinitions="200,150,*" ColumnSpacing="10" Margin="2,3">
@@ -52,6 +53,12 @@
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
+                        <StackPanel Classes="empty" IsVisible="{Binding !#LibraryList.ItemCount}">
+                            <TextBlock Classes="section" Text="게임을 살펴보는 중…" IsVisible="{Binding IsScanningLibrary}"/>
+                            <TextBlock Classes="section" Text="{Binding LibraryScanSummary}" IsVisible="{Binding !IsScanningLibrary}"/>
+                            <TextBlock Classes="hint" Text="'일괄 스캔'을 누르면 설치된 게임을 모두 살펴보고 충돌하는 게임만 여기에 모읍니다. 정상인 게임까지 보려면 '충돌 게임만 표시'를 끄세요." IsVisible="{Binding !IsScanningLibrary}"/>
+                        </StackPanel>
+                        </Panel>
                     </Border>
 
                     <StackPanel Grid.Row="3" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
@@ -64,7 +71,7 @@
             </TabItem>
 
             <!-- TAB 1: Single Game Inspect & Patch -->
-            <TabItem Header="단일 게임 검사 &amp; 패치">
+            <TabItem Header="게임 하나만 보기">
                 <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="0,10,0,0" RowSpacing="10">
                     <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                         <TextBox Grid.Column="0" Text="{Binding GameDirPath}" PlaceholderText="게임 설치 폴더 경로 (예: H:\steam\steamapps\common\Haste)"/>
@@ -114,7 +121,7 @@
                             </Grid>
 
                             <ScrollViewer Grid.Row="1">
-                                <ItemsControl ItemsSource="{Binding CurrentConflicts}">
+                                <ItemsControl x:Name="ConflictList" ItemsSource="{Binding CurrentConflicts}">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate DataType="models:HarmonyConflict">
                                             <Border Background="#1B212C" CornerRadius="4" Padding="6,6" Margin="0,2">
@@ -130,6 +137,11 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </ScrollViewer>
+                            <StackPanel Grid.Row="1" Classes="empty" IsVisible="{Binding !#ConflictList.ItemCount}">
+                                <TextBlock Classes="section" Text="게임 폴더를 고르고 '버전 검사'를 누르세요" IsVisible="{Binding !HasCurrentReport}"/>
+                                <TextBlock Classes="section" Text="부딪히는 어셈블리가 없습니다" IsVisible="{Binding HasCurrentReport}"/>
+                                <TextBlock Classes="hint" Text="게임에 들어 있는 0Harmony·MonoMod와 MelonLoader 것의 버전을 견주어 여기에 보여 줍니다." IsVisible="{Binding !HasCurrentReport}"/>
+                            </StackPanel>
                         </Grid>
                     </Border>
 
