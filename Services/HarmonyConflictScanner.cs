@@ -208,9 +208,11 @@ public sealed class HarmonyConflictScanner
         {
             try
             {
-                using var fs = new FileStream(latestLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var fs = new FileStream(latestLogPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 using var sr = new StreamReader(fs);
-                var m = RuntimeTypeRegex.Match(sr.ReadToEnd());
+                var buf = new char[65536];
+                var read = sr.ReadBlock(buf, 0, buf.Length);
+                var m = RuntimeTypeRegex.Match(new string(buf, 0, read));
                 if (m.Success)
                 {
                     string rt = m.Groups["rt"].Value;

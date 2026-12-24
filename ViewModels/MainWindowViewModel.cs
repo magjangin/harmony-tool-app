@@ -87,7 +87,8 @@ public partial class MainWindowViewModel : ObservableObject
         }
 
         _libraryScanCts?.Cancel();
-        _libraryScanCts = new CancellationTokenSource();
+        var cts = new CancellationTokenSource();
+        _libraryScanCts = cts;
 
         IsScanningLibrary = true;
         _allLibraryReports.Clear();
@@ -105,7 +106,7 @@ public partial class MainWindowViewModel : ObservableObject
                 StatusMessage = $"스캔 중 ({p.Done}/{p.Total}): {p.CurrentGame}";
             });
 
-            var results = await _scanner.ScanLibraryAsync(LibraryCommonPath, progress, _libraryScanCts.Token);
+            var results = await _scanner.ScanLibraryAsync(LibraryCommonPath, progress, cts.Token);
             _allLibraryReports.AddRange(results);
             RefreshLibraryFilter();
 
@@ -124,7 +125,12 @@ public partial class MainWindowViewModel : ObservableObject
         }
         finally
         {
-            IsScanningLibrary = false;
+            if (ReferenceEquals(_libraryScanCts, cts))
+            {
+                _libraryScanCts = null;
+                IsScanningLibrary = false;
+            }
+            cts.Dispose();
         }
     }
 
@@ -266,9 +272,16 @@ public partial class MainWindowViewModel : ObservableObject
         }
 
         // .cfg는 연결된 프로그램이 없는 PC가 많아 셸로 열면 예외가 난다.
-        var notepad = new ProcessStartInfo("notepad.exe") { UseShellExecute = false };
-        notepad.ArgumentList.Add(path);
-        using var _ = Process.Start(notepad);
+        try
+        {
+            var notepad = new ProcessStartInfo("notepad.exe") { UseShellExecute = false };
+            notepad.ArgumentList.Add(path);
+            using var _ = Process.Start(notepad);
+        }
+        catch (Exception ex)
+        {
+            StatusMessage = $"Loader.cfg 열기 실패: {ex.Message}";
+        }
     }
 
     private void RefreshLibraryFilter()

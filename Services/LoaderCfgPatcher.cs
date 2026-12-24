@@ -18,12 +18,19 @@ public sealed class LoaderCfgPatcher
         if (!File.Exists(loaderCfgPath))
             return null;
 
-        foreach (var line in File.ReadAllLines(loaderCfgPath))
+        try
         {
-            var m = OverrideLineRegex.Match(line);
-            if (m.Success)
-                return UnescapeTomlString(m.Groups["val"].Value);
+            using var fs = new FileStream(loaderCfgPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var sr = new StreamReader(fs, Encoding.UTF8);
+            while (sr.ReadLine() is { } line)
+            {
+                var m = OverrideLineRegex.Match(line);
+                if (m.Success)
+                    return UnescapeTomlString(m.Groups["val"].Value);
+            }
         }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
 
         return null;
     }

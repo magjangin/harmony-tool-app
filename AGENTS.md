@@ -1,7 +1,7 @@
 # harmony-tool-app — 작업자 진입점 (AGENTS.md)
 
 > 최종 갱신: 2026-12-22 (v1.0.0 이후 수정 포함). Unity Mono 게임의 내장 `0Harmony` / `MonoMod` 버전 충돌을 탐지해 `UserData/Loader.cfg`의 `mono_search_path_override`를 자동 일괄 패치·롤백하는 오프라인 Avalonia 앱 (`bcl tool app` 자매 도구).
-> **환경·상태:** .NET `net8.0` · Avalonia `12.2.2` · `CommunityToolkit.Mvvm 8.4.1` · `Mono.Cecil 0.11.6` · 테스트 10개 통과(경고 0개) · 실기 검증 완료(`Haste` · `Stacklands` · `LONESTAR` · `SeedHunter` · `One Step From Eden` · `Sephiria`).
+> **환경·상태:** .NET `net8.0` · Avalonia `12.2.2` · `CommunityToolkit.Mvvm 8.4.2` · `Mono.Cecil 0.11.6` · 테스트 20개 통과(경고 0개) · 실기 검증 완료(`Haste` · `Stacklands` · `LONESTAR` · `SeedHunter` · `One Step From Eden` · `Sephiria`).
 
 ## 배경 및 설계 의도 (Rationale)
 
