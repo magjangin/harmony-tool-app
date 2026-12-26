@@ -101,12 +101,17 @@ public partial class MainWindowViewModel : ObservableObject
         {
             var progress = new Progress<(int Done, int Total, string CurrentGame)>(p =>
             {
+                if (cts.IsCancellationRequested || !ReferenceEquals(_libraryScanCts, cts))
+                    return;
                 ScanDone = p.Done;
                 ScanTotal = Math.Max(1, p.Total);
                 StatusMessage = $"스캔 중 ({p.Done}/{p.Total}): {p.CurrentGame}";
             });
 
             var results = await _scanner.ScanLibraryAsync(LibraryCommonPath, progress, cts.Token);
+            if (cts.IsCancellationRequested || !ReferenceEquals(_libraryScanCts, cts))
+                return;
+
             _allLibraryReports.AddRange(results);
             RefreshLibraryFilter();
 
@@ -117,11 +122,13 @@ public partial class MainWindowViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
-            StatusMessage = "스캔이 취소되었습니다.";
+            if (ReferenceEquals(_libraryScanCts, cts))
+                StatusMessage = "스캔이 취소되었습니다.";
         }
         catch (Exception ex)
         {
-            StatusMessage = $"스캔 오류: {ex.Message}";
+            if (ReferenceEquals(_libraryScanCts, cts))
+                StatusMessage = $"스캔 오류: {ex.Message}";
         }
         finally
         {
@@ -164,14 +171,22 @@ public partial class MainWindowViewModel : ObservableObject
                         var res = _patcher.ApplyPatch(target.GameDir, target.MelonRuntimeDir!);
                         if (res.Success) ok++;
                         else fail++;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        fail++; // 실행 중인 게임이 설정 파일을 잡고 있어도 나머지는 계속한다
+                        continue;
+                    }
 
+                    try
+                    {
                         var refreshed = _scanner.ScanGame(target.GameDir);
                         int idx = _allLibraryReports.FindIndex(r => string.Equals(r.GameDir, target.GameDir, StringComparison.OrdinalIgnoreCase));
                         if (idx >= 0) _allLibraryReports[idx] = refreshed;
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
-                        fail++; // 실행 중인 게임이 설정 파일을 잡고 있어도 나머지는 계속한다
+                        // 패치 성공 후 재스캔 실패는 실패 건수로 이중 집계하지 않는다
                     }
                 }
             });

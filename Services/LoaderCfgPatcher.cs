@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using HarmonyToolApp.Models;
@@ -10,7 +11,7 @@ public sealed class LoaderCfgPatcher
     private const string BackupSuffix = ".bak";
 
     private static readonly Regex OverrideLineRegex = new(
-        @"^(?<indent>\s*)mono_search_path_override\s*=\s*(?<val>""(?:\\.|[^""])*""|'(?:[^']*)')\s*(?<comment>#.*)?$",
+        @"^(?<indent>\s*)mono_search_path_override\s*=\s*(?<val>""(?:\\.|[^""\\])*""|'(?:[^']*)')\s*(?<comment>#.*)?$",
         RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     public string? ReadMonoSearchPathOverride(string loaderCfgPath)
@@ -31,6 +32,7 @@ public sealed class LoaderCfgPatcher
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+        catch (RegexMatchTimeoutException) { }
 
         return null;
     }
@@ -79,7 +81,7 @@ public sealed class LoaderCfgPatcher
         string lineEnding = originalContent.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
         var lines = originalContent.Replace("\r\n", "\n").Split('\n').ToList();
 
-        string backupName = $"{BackupPrefix}{DateTime.Now:yyyyMMdd-HHmmss}{BackupSuffix}";
+        string backupName = $"{BackupPrefix}{DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)}{BackupSuffix}";
         string backupPath = Path.Combine(userDataDir, backupName);
         File.Copy(loaderCfgPath, backupPath, overwrite: true);
 

@@ -14,6 +14,12 @@ public partial class MainWindow : Window
 
     private MainWindowViewModel? Vm => DataContext as MainWindowViewModel;
 
+    protected override void OnClosed(EventArgs e)
+    {
+        Vm?.CancelLibraryScanCommand.Execute(null);
+        base.OnClosed(e);
+    }
+
     private async void OnBrowseLibraryDirClick(object? sender, RoutedEventArgs e)
     {
         try

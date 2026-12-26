@@ -1,3 +1,4 @@
+using System.Globalization;
 using HarmonyToolApp.Services;
 
 namespace HarmonyToolApp.Tests;
@@ -136,5 +137,43 @@ public sealed class LoaderCfgPatcherTests : IDisposable
         string cfgPath = Path.Combine(_tempDir, "UserData", "Loader.cfg");
         Assert.True(File.Exists(cfgPath));
         Assert.True(_patcher.IsPathIncluded(_patcher.ReadMonoSearchPathOverride(cfgPath), _runtimeDir));
+    }
+
+    [Fact]
+    public void ReadMonoSearchPathOverride_MalformedLongBackslashLine_ReturnsNullWithoutHanging()
+    {
+        string cfgPath = Path.Combine(_tempDir, "UserData", "Loader.cfg");
+        string malformed = "[unityengine]\nmono_search_path_override = \"" + new string('\\', 50000) + "\n";
+        File.WriteAllText(cfgPath, malformed);
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        string? value = _patcher.ReadMonoSearchPathOverride(cfgPath);
+        sw.Stop();
+
+        Assert.Null(value);
+        Assert.True(sw.Elapsed < TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public void ApplyPatch_BackupNameUsesInvariantGregorianYear()
+    {
+        string cfgPath = Path.Combine(_tempDir, "UserData", "Loader.cfg");
+        File.WriteAllText(cfgPath, "[unityengine]\nmono_search_path_override = \"\"\n");
+
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("th-TH");
+            var res = _patcher.ApplyPatch(_tempDir, _runtimeDir);
+
+            Assert.True(res.Success);
+            Assert.NotNull(res.BackupPath);
+            string expectedYear = DateTime.Now.ToString("yyyy", CultureInfo.InvariantCulture);
+            Assert.Contains($"harmony-backup-{expectedYear}", Path.GetFileName(res.BackupPath!));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 }
