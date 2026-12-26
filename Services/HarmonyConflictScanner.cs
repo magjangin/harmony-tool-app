@@ -20,8 +20,8 @@ public sealed class HarmonyConflictScanner
     ];
 
     private static readonly Regex RuntimeTypeRegex = new(
-        @"Runtime Type:\s*(?<rt>net\d+)",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        @"Runtime Type:\s*(?<rt>net[0-9]+)",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     public HarmonyConflictScanner(LoaderCfgPatcher? patcher = null)
     {
@@ -30,7 +30,7 @@ public sealed class HarmonyConflictScanner
 
     public GameHarmonyReport ScanGame(string gameDir)
     {
-        string normalizedDir = Path.GetFullPath(gameDir).TrimEnd('\\', '/');
+        string normalizedDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameDir));
         string gameName = Path.GetFileName(normalizedDir);
 
         string? managedDir = FindManagedDir(normalizedDir);

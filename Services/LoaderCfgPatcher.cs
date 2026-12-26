@@ -11,7 +11,7 @@ public sealed class LoaderCfgPatcher
 
     private static readonly Regex OverrideLineRegex = new(
         @"^(?<indent>\s*)mono_search_path_override\s*=\s*(?<val>""(?:\\.|[^""])*""|'(?:[^']*)')\s*(?<comment>#.*)?$",
-        RegexOptions.Compiled);
+        RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     public string? ReadMonoSearchPathOverride(string loaderCfgPath)
     {
@@ -57,7 +57,7 @@ public sealed class LoaderCfgPatcher
         Directory.CreateDirectory(userDataDir);
         string loaderCfgPath = Path.Combine(userDataDir, "Loader.cfg");
 
-        string normalizedTarget = Path.GetFullPath(melonRuntimeDir).TrimEnd('\\', '/');
+        string normalizedTarget = Path.TrimEndingDirectorySeparator(Path.GetFullPath(melonRuntimeDir));
 
         if (!File.Exists(loaderCfgPath))
         {
@@ -210,7 +210,7 @@ public sealed class LoaderCfgPatcher
     {
         try
         {
-            return Path.GetFullPath(path.Trim()).TrimEnd('\\', '/');
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path.Trim()));
         }
         catch
         {
