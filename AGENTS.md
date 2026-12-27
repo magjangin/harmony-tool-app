@@ -18,6 +18,7 @@
 - [Services/LoaderCfgPatcher.cs](Services/LoaderCfgPatcher.cs):
   - `ReadOnly` 해제 → 타임스탬프 백업(`Loader.cfg.harmony-backup-yyyyMMdd-HHmmss.bak`) → 기존 `;` 경로 유지 + MelonLoader 런타임 경로 선두 멱등 삽입 → 원클릭 롤백.
   - **이미 적용된 파일은 다시 백업하지 않는다.** 두 번 적용하면 "패치된 상태"가 최신 백업이 되어 되돌리기가 통하지 않았다. 예전 판이 남긴 그런 백업은 롤백할 때 건너뛴다.
+  - **해제는 백업으로 되돌리지 않고 우리 경로만 뺀다**(2026-12-27). 백업을 통째로 덮으면 적용한 뒤에 바꾼 콘솔·로그 설정까지 옛 값으로 돌아갔다. 백업은 우리 경로를 찾지 못할 때만 쓴다.
   - 일괄 패치는 한 게임의 파일 오류(게임 실행 중 등)를 실패로 세고 나머지를 계속한다.
 - [ViewModels/MainWindowViewModel.cs](ViewModels/MainWindowViewModel.cs) & [Views/MainWindow.axaml](Views/MainWindow.axaml):
   - 2개 탭: ① 설치된 게임 모두 보기(일괄 스캔·자동 패치, 기본 탭) ② 게임 하나만 보기(검사·패치·롤백).

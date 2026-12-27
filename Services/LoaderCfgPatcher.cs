@@ -136,6 +136,10 @@ public sealed class LoaderCfgPatcher
         if (!File.Exists(loaderCfgPath))
             return new PatchResult(false, "UserData/Loader.cfg 파일이 존재하지 않습니다.", null, null);
 
+        // 우리 경로만 빼면 되는데 백업 파일로 통째로 되돌리면, 적용한 뒤에 바꾼 다른 설정(콘솔·로그 등)까지 옛 값으로 돌아간다.
+        if (!string.IsNullOrWhiteSpace(melonRuntimeDir) && IsPathIncluded(ReadMonoSearchPathOverride(loaderCfgPath), melonRuntimeDir))
+            return RemoveOverridePath(loaderCfgPath, melonRuntimeDir);
+
         // 예전 판이 패치된 상태로 남긴 백업은 건너뛰고, 우리 경로가 없는 가장 최근 백업을 쓴다.
         var latest = GetBackups(gameDir).FirstOrDefault(b =>
             string.IsNullOrWhiteSpace(melonRuntimeDir) || !IsPathIncluded(ReadMonoSearchPathOverride(b.FilePath), melonRuntimeDir));
@@ -147,6 +151,11 @@ public sealed class LoaderCfgPatcher
             return new PatchResult(true, $"최신 백업({latest.FileName})으로 Loader.cfg를 복원했습니다.", latest.FilePath, restoredVal);
         }
 
+        return RemoveOverridePath(loaderCfgPath, melonRuntimeDir);
+    }
+
+    private PatchResult RemoveOverridePath(string loaderCfgPath, string? melonRuntimeDir)
+    {
         EnsureWritable(loaderCfgPath);
         string originalContent = File.ReadAllText(loaderCfgPath, Encoding.UTF8);
         string lineEnding = originalContent.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
