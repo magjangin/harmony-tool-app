@@ -102,6 +102,18 @@ public sealed class LoaderCfgPatcherTests : IDisposable
     }
 
     [Fact]
+    public void RemovePatch_KeepsSettingsChangedAfterApplying()
+    {
+        string cfgPath = Path.Combine(_tempDir, "UserData", "Loader.cfg");
+        File.WriteAllText(cfgPath, "[console]\nhide_console = false\n\n[unityengine]\nmono_search_path_override = \"C:\\\\CustomLibs\"\n");
+        _patcher.ApplyPatch(_tempDir, _runtimeDir);
+        File.WriteAllText(cfgPath, File.ReadAllText(cfgPath).Replace("hide_console = false", "hide_console = true"));
+
+        Assert.True(_patcher.RemovePatch(_tempDir, _runtimeDir).Success);
+        Assert.Equal("[console]\nhide_console = true\n\n[unityengine]\nmono_search_path_override = \"C:\\\\CustomLibs\"\n", File.ReadAllText(cfgPath));
+    }
+
+    [Fact]
     public void RemovePatch_SkipsBackupsThatAlreadyContainThePatch()
     {
         string cfgPath = Path.Combine(_tempDir, "UserData", "Loader.cfg");
