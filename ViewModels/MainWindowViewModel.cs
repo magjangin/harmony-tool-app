@@ -99,7 +99,7 @@ public partial class MainWindowViewModel : ObservableObject
 
         try
         {
-            var progress = new Progress<(int Done, int Total, string CurrentGame)>(p =>
+            var progress = new LatestProgress<(int Done, int Total, string CurrentGame)>(p =>
             {
                 if (cts.IsCancellationRequested || !ReferenceEquals(_libraryScanCts, cts))
                     return;
@@ -158,14 +158,25 @@ public partial class MainWindowViewModel : ObservableObject
         }
 
         IsScanningLibrary = true;
+        ScanDone = 0;
+        ScanTotal = targets.Count;
         int ok = 0;
         int fail = 0;
+        bool running = true;
+        var progress = new LatestProgress<(int Index, string Game)>(p =>
+        {
+            if (!running) return;
+            ScanDone = p.Index;
+            StatusMessage = $"일괄 패치 중 ({p.Index}/{targets.Count}): {p.Game}";
+        });
         try
         {
             await Task.Run(() =>
             {
-                foreach (var target in targets)
+                for (int i = 0; i < targets.Count; i++)
                 {
+                    var target = targets[i];
+                    progress.Report((i + 1, target.GameName));
                     try
                     {
                         var res = _patcher.ApplyPatch(target.GameDir, target.MelonRuntimeDir!);
@@ -191,11 +202,13 @@ public partial class MainWindowViewModel : ObservableObject
                 }
             });
 
+            running = false;
             RefreshLibraryFilter();
             StatusMessage = $"일괄 패치 완료 — 성공 {ok}개, 실패 {fail}개";
         }
         finally
         {
+            running = false;
             IsScanningLibrary = false;
         }
     }

@@ -136,28 +136,25 @@ public sealed class HarmonyConflictScanner
             return [];
 
         var subDirs = Directory.GetDirectories(libraryCommonDir);
-        var results = new List<GameHarmonyReport>();
-        int total = subDirs.Length;
+        var reports = new GameHarmonyReport[subDirs.Length];
         int done = 0;
+        var gate = new object();
 
-        await Task.Run(() =>
+        // 게임마다 DLL 여러 개를 여는 디스크 작업이라 함께 읽되, 하드디스크가 버티도록 6개까지만 돌린다.
+        var parallel = new ParallelOptions
         {
-            foreach (var dir in subDirs)
-            {
-                ct.ThrowIfCancellationRequested();
-                string name = Path.GetFileName(dir);
-                var report = ScanGame(dir);
-                if (report.IsMonoGame)
-                {
-                    results.Add(report);
-                }
+            MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 6),
+            CancellationToken = ct
+        };
+        await Task.Run(() => Parallel.For(0, subDirs.Length, parallel, i =>
+        {
+            reports[i] = ScanGame(subDirs[i]);
+            // 세는 것과 알리는 것을 묶어야 진행률이 뒤로 가지 않는다.
+            lock (gate) progress?.Report((++done, subDirs.Length, Path.GetFileName(subDirs[i])));
+        }), ct);
 
-                done++;
-                progress?.Report((done, total, name));
-            }
-        }, ct);
-
-        return results
+        return reports
+            .Where(r => r.IsMonoGame)
             .OrderByDescending(r => r.HighestSeverity)
             .ThenBy(r => r.IsAlreadyPatched)
             .ThenByDescending(r => r.HasMelonLoader)
