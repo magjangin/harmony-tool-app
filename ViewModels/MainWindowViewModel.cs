@@ -20,8 +20,15 @@ public partial class MainWindowViewModel : ObservableObject
     public void MarkClosed()
     {
         _isClosed = true;
-        _libraryScanCts?.Cancel();
-        _batchPatchCts?.Cancel();
+        CancelSafe(Volatile.Read(ref _libraryScanCts));
+        CancelSafe(Volatile.Read(ref _batchPatchCts));
+    }
+
+    private static void CancelSafe(CancellationTokenSource? cts)
+    {
+        if (cts is null) return;
+        try { cts.Cancel(); }
+        catch (ObjectDisposedException) { }
     }
 
     [ObservableProperty] private int _selectedTabIndex;
@@ -134,7 +141,7 @@ public partial class MainWindowViewModel : ObservableObject
             });
 
             var results = await _scanner.ScanLibraryAsync(LibraryCommonPath, progress, cts.Token);
-            if (cts.IsCancellationRequested || !ReferenceEquals(_libraryScanCts, cts))
+            if (_isClosed || cts.IsCancellationRequested || !ReferenceEquals(_libraryScanCts, cts))
                 return;
 
             _allLibraryReports.AddRange(results);
@@ -147,12 +154,12 @@ public partial class MainWindowViewModel : ObservableObject
         }
         catch (OperationCanceledException)
         {
-            if (ReferenceEquals(_libraryScanCts, cts))
+            if (!_isClosed && ReferenceEquals(_libraryScanCts, cts))
                 StatusMessage = "스캔이 취소되었습니다.";
         }
         catch (Exception ex)
         {
-            if (ReferenceEquals(_libraryScanCts, cts))
+            if (!_isClosed && ReferenceEquals(_libraryScanCts, cts))
                 StatusMessage = $"스캔 오류: {ex.Message}";
         }
         finally
@@ -160,14 +167,14 @@ public partial class MainWindowViewModel : ObservableObject
             if (ReferenceEquals(_libraryScanCts, cts))
             {
                 _libraryScanCts = null;
-                IsScanningLibrary = false;
+                if (!_isClosed) IsScanningLibrary = false;
             }
             cts.Dispose();
         }
     }
 
     [RelayCommand]
-    private void CancelLibraryScan() => _libraryScanCts?.Cancel();
+    private void CancelLibraryScan() => CancelSafe(Volatile.Read(ref _libraryScanCts));
 
     [RelayCommand]
     private async Task BatchApplyPatchAsync()
@@ -266,6 +273,7 @@ public partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private async Task ScanSingleGameAsync()
     {
+        if (IsBusy || _isClosed) return;
         if (string.IsNullOrWhiteSpace(GameDirPath) || !Directory.Exists(GameDirPath))
         {
             StatusMessage = "유효한 게임 폴더 경로를 입력하세요.";

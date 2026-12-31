@@ -8,6 +8,7 @@ namespace HarmonyToolApp.Views;
 public partial class MainWindow : Window
 {
     private bool _isClosed;
+    private bool _isPickerOpen;
 
     public MainWindow()
     {
@@ -25,6 +26,8 @@ public partial class MainWindow : Window
 
     private async void OnBrowseLibraryDirClick(object? sender, RoutedEventArgs e)
     {
+        if (_isClosed || _isPickerOpen) return;
+        _isPickerOpen = true;
         try
         {
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
@@ -45,10 +48,16 @@ public partial class MainWindow : Window
         {
             if (!_isClosed && Vm != null) Vm.StatusMessage = $"폴더 선택 오류: {ex.Message}";
         }
+        finally
+        {
+            _isPickerOpen = false;
+        }
     }
 
     private async void OnBrowseGameDirClick(object? sender, RoutedEventArgs e)
     {
+        if (_isClosed || _isPickerOpen) return;
+        _isPickerOpen = true;
         try
         {
             var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
@@ -71,6 +80,10 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             if (!_isClosed && Vm != null) Vm.StatusMessage = $"폴더 선택 오류: {ex.Message}";
+        }
+        finally
+        {
+            _isPickerOpen = false;
         }
     }
 }
