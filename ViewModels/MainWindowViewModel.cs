@@ -14,6 +14,15 @@ public partial class MainWindowViewModel : ObservableObject
 
     private readonly List<GameHarmonyReport> _allLibraryReports = [];
     private CancellationTokenSource? _libraryScanCts;
+    private CancellationTokenSource? _batchPatchCts;
+    private bool _isClosed;
+
+    public void MarkClosed()
+    {
+        _isClosed = true;
+        _libraryScanCts?.Cancel();
+        _batchPatchCts?.Cancel();
+    }
 
     [ObservableProperty] private int _selectedTabIndex;
     [ObservableProperty] private string _statusMessage = "Steam 라이브러리를 스캔하거나 단일 게임 폴더를 선택하세요.";
@@ -63,15 +72,22 @@ public partial class MainWindowViewModel : ObservableObject
             LibraryCommonPath = discovered[0];
     }
 
+    private PatchBackupInfo[]? _pendingBackups;
+
     partial void OnCurrentReportChanged(GameHarmonyReport? value)
     {
         if (value != null)
         {
             CurrentConflicts = new ObservableCollection<HarmonyConflict>(value.Conflicts);
-            CurrentBackups = new ObservableCollection<PatchBackupInfo>(_patcher.GetBackups(value.GameDir));
+            var backups = _pendingBackups;
+            _pendingBackups = null;
+            CurrentBackups = backups is not null
+                ? new ObservableCollection<PatchBackupInfo>(backups)
+                : new ObservableCollection<PatchBackupInfo>(_patcher.GetBackups(value.GameDir));
         }
         else
         {
+            _pendingBackups = null;
             CurrentConflicts = [];
             CurrentBackups = [];
         }
@@ -173,9 +189,12 @@ public partial class MainWindowViewModel : ObservableObject
         int ok = 0;
         int fail = 0;
         bool running = true;
+        using var cts = new CancellationTokenSource();
+        _batchPatchCts = cts;
+        var ct = cts.Token;
         var progress = new LatestProgress<(int Index, string Game)>(p =>
         {
-            if (!running) return;
+            if (!running || _isClosed || ct.IsCancellationRequested) return;
             ScanDone = p.Index;
             StatusMessage = $"일괄 패치 중 ({p.Index}/{targets.Count}): {p.Game}";
         });
@@ -186,6 +205,7 @@ public partial class MainWindowViewModel : ObservableObject
                 var refreshedList = new List<(string GameDir, GameHarmonyReport Report)>();
                 for (int i = 0; i < targets.Count; i++)
                 {
+                    if (ct.IsCancellationRequested) break;
                     var target = targets[i];
                     progress.Report((i + 1, target.GameName));
                     try
@@ -212,6 +232,8 @@ public partial class MainWindowViewModel : ObservableObject
                 return refreshedList;
             });
 
+            if (_isClosed) return;
+
             foreach (var (gameDir, refreshed) in updates)
             {
                 int idx = _allLibraryReports.FindIndex(r => string.Equals(r.GameDir, gameDir, StringComparison.OrdinalIgnoreCase));
@@ -220,12 +242,15 @@ public partial class MainWindowViewModel : ObservableObject
 
             running = false;
             RefreshLibraryFilter();
-            StatusMessage = $"일괄 패치 완료 — 성공 {ok}개, 실패 {fail}개";
+            StatusMessage = ct.IsCancellationRequested
+                ? $"일괄 패치 중단 — 성공 {ok}개, 실패 {fail}개"
+                : $"일괄 패치 완료 — 성공 {ok}개, 실패 {fail}개";
         }
         finally
         {
             running = false;
-            IsScanningLibrary = false;
+            if (ReferenceEquals(_batchPatchCts, cts)) _batchPatchCts = null;
+            if (!_isClosed) IsScanningLibrary = false;
         }
     }
 
@@ -251,17 +276,25 @@ public partial class MainWindowViewModel : ObservableObject
         StatusMessage = $"검사 중: {GameDirPath}";
         try
         {
-            var report = await Task.Run(() => _scanner.ScanGame(GameDirPath));
+            var gameDir = GameDirPath;
+            var (report, backups) = await Task.Run(() =>
+            {
+                var scanned = _scanner.ScanGame(gameDir);
+                var foundBackups = _patcher.GetBackups(scanned.GameDir).ToArray();
+                return (scanned, foundBackups);
+            });
+            if (_isClosed) return;
+            _pendingBackups = backups;
             CurrentReport = report;
             StatusMessage = $"검사 완료 — {report.GameName}: {report.StatusText}";
         }
         catch (Exception ex)
         {
-            StatusMessage = $"검사 실패: {ex.Message}";
+            if (!_isClosed) StatusMessage = $"검사 실패: {ex.Message}";
         }
         finally
         {
-            IsBusy = false;
+            if (!_isClosed) IsBusy = false;
         }
     }
 
@@ -303,11 +336,12 @@ public partial class MainWindowViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            if (!_isClosed) IsBusy = false;
         }
 
+        if (_isClosed) return;
         await ScanSingleGameAsync();
-        StatusMessage = message;
+        if (!_isClosed) StatusMessage = message;
     }
 
     [RelayCommand]

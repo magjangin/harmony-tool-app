@@ -19,7 +19,7 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _isClosed = true;
-        Vm?.CancelLibraryScanCommand.Execute(null);
+        Vm?.MarkClosed();
         base.OnClosed(e);
     }
 
