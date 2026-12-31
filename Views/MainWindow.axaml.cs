@@ -7,6 +7,8 @@ namespace HarmonyToolApp.Views;
 
 public partial class MainWindow : Window
 {
+    private bool _isClosed;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -16,6 +18,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _isClosed = true;
         Vm?.CancelLibraryScanCommand.Execute(null);
         base.OnClosed(e);
     }
@@ -29,6 +32,7 @@ public partial class MainWindow : Window
                 Title = "Steam steamapps\\common 폴더 선택",
                 AllowMultiple = false
             });
+            if (_isClosed) return;
 
             if (folders.Count > 0 && Vm != null)
             {
@@ -39,7 +43,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            if (Vm != null) Vm.StatusMessage = $"폴더 선택 오류: {ex.Message}";
+            if (!_isClosed && Vm != null) Vm.StatusMessage = $"폴더 선택 오류: {ex.Message}";
         }
     }
 
@@ -52,6 +56,7 @@ public partial class MainWindow : Window
                 Title = "Unity Mono 게임 설치 폴더 선택",
                 AllowMultiple = false
             });
+            if (_isClosed) return;
 
             if (folders.Count > 0 && Vm != null)
             {
@@ -65,7 +70,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            if (Vm != null) Vm.StatusMessage = $"폴더 선택 오류: {ex.Message}";
+            if (!_isClosed && Vm != null) Vm.StatusMessage = $"폴더 선택 오류: {ex.Message}";
         }
     }
 }

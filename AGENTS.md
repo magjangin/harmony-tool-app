@@ -46,3 +46,4 @@ dotnet run --project "HarmonyToolApp.csproj" -c Release
 - 진행률은 `Services/LatestProgress.cs`로 보낸다. `Progress<T>`는 보고마다 화면 작업을 하나씩 쌓아 창이 밀린다. 이쪽은 마지막 값만 보낸다.
 - 일괄 패치는 `Loader.cfg` 백업과 쓰기가 있어 병렬로 바꾸지 않았다.
 - 확인한 것은 빌드와 단위 테스트까지다. 실제 창에서 눌러 보지는 않았다.
+- **2026-12-31:** `FilteredLibraryGames`/`CurrentConflicts`/`CurrentBackups`를 단건 `.Add()` 대신 일괄 할당으로 바꿨고, `CanBatchPatch`·`CanApplyPatch`·`CanRollback` 및 `RunPatchAsync`에 `IsScanningLibrary`/`IsBusy` 중복 클릭 방지를 추가했으며, `BatchApplyPatchAsync`의 `_allLibraryReports` 갱신을 UI 스레드로 분리하고 `MainWindow` 폴더 선택 콜백에 `_isClosed` 가드를 보강했다(Release 빌드 경고 0, 테스트 26/26 통과).

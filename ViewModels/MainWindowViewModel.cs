@@ -27,20 +27,28 @@ public partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string _libraryScanSummary = "아직 스캔하지 않았습니다.";
     [ObservableProperty] private GameHarmonyReport? _selectedLibraryGame;
 
-    public ObservableCollection<GameHarmonyReport> FilteredLibraryGames { get; } = [];
-    public bool CanBatchPatch => FilteredLibraryGames.Any(r => r.HasMelonLoader && r.MelonRuntimeDir != null && !r.IsAlreadyPatched && r.NeedsPatch);
+    [ObservableProperty] private ObservableCollection<GameHarmonyReport> _filteredLibraryGames = [];
+    public bool CanBatchPatch => !IsScanningLibrary && FilteredLibraryGames.Any(r => r.HasMelonLoader && r.MelonRuntimeDir != null && !r.IsAlreadyPatched && r.NeedsPatch);
+
+    partial void OnIsScanningLibraryChanged(bool value) => OnPropertyChanged(nameof(CanBatchPatch));
 
     // Tab 1: Single game
     [ObservableProperty] private string _gameDirPath = @"H:\steam\steamapps\common\Haste";
     [ObservableProperty] private GameHarmonyReport? _currentReport;
     [ObservableProperty] private bool _isBusy;
 
-    public ObservableCollection<HarmonyConflict> CurrentConflicts { get; } = [];
-    public ObservableCollection<PatchBackupInfo> CurrentBackups { get; } = [];
+    [ObservableProperty] private ObservableCollection<HarmonyConflict> _currentConflicts = [];
+    [ObservableProperty] private ObservableCollection<PatchBackupInfo> _currentBackups = [];
+
+    partial void OnIsBusyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(CanApplyPatch));
+        OnPropertyChanged(nameof(CanRollback));
+    }
 
     public bool HasCurrentReport => CurrentReport != null;
-    public bool CanApplyPatch => CurrentReport is { IsMonoGame: true, MelonRuntimeDir: not null };
-    public bool CanRollback => CurrentReport is { HasMelonLoader: true } && (CurrentReport.IsAlreadyPatched || CurrentBackups.Count > 0);
+    public bool CanApplyPatch => !IsBusy && CurrentReport is { IsMonoGame: true, MelonRuntimeDir: not null };
+    public bool CanRollback => !IsBusy && CurrentReport is { HasMelonLoader: true } && (CurrentReport.IsAlreadyPatched || CurrentBackups.Count > 0);
     public string CurrentOverrideDisplay => string.IsNullOrWhiteSpace(CurrentReport?.CurrentMonoSearchPathOverride)
         ? "(비어 있음)"
         : CurrentReport!.CurrentMonoSearchPathOverride!;
@@ -57,15 +65,15 @@ public partial class MainWindowViewModel : ObservableObject
 
     partial void OnCurrentReportChanged(GameHarmonyReport? value)
     {
-        CurrentConflicts.Clear();
-        CurrentBackups.Clear();
-
         if (value != null)
         {
-            foreach (var c in value.Conflicts)
-                CurrentConflicts.Add(c);
-            foreach (var b in _patcher.GetBackups(value.GameDir))
-                CurrentBackups.Add(b);
+            CurrentConflicts = new ObservableCollection<HarmonyConflict>(value.Conflicts);
+            CurrentBackups = new ObservableCollection<PatchBackupInfo>(_patcher.GetBackups(value.GameDir));
+        }
+        else
+        {
+            CurrentConflicts = [];
+            CurrentBackups = [];
         }
 
         OnPropertyChanged(nameof(HasCurrentReport));
@@ -92,7 +100,8 @@ public partial class MainWindowViewModel : ObservableObject
 
         IsScanningLibrary = true;
         _allLibraryReports.Clear();
-        FilteredLibraryGames.Clear();
+        FilteredLibraryGames = [];
+        OnPropertyChanged(nameof(CanBatchPatch));
         ScanDone = 0;
         ScanTotal = 1;
         StatusMessage = "Steam 라이브러리 스캔 중...";
@@ -147,6 +156,7 @@ public partial class MainWindowViewModel : ObservableObject
     [RelayCommand]
     private async Task BatchApplyPatchAsync()
     {
+        if (IsScanningLibrary) return;
         var targets = FilteredLibraryGames
             .Where(r => r.HasMelonLoader && r.MelonRuntimeDir != null && !r.IsAlreadyPatched && r.NeedsPatch)
             .ToList();
@@ -171,8 +181,9 @@ public partial class MainWindowViewModel : ObservableObject
         });
         try
         {
-            await Task.Run(() =>
+            var updates = await Task.Run(() =>
             {
+                var refreshedList = new List<(string GameDir, GameHarmonyReport Report)>();
                 for (int i = 0; i < targets.Count; i++)
                 {
                     var target = targets[i];
@@ -191,16 +202,21 @@ public partial class MainWindowViewModel : ObservableObject
 
                     try
                     {
-                        var refreshed = _scanner.ScanGame(target.GameDir);
-                        int idx = _allLibraryReports.FindIndex(r => string.Equals(r.GameDir, target.GameDir, StringComparison.OrdinalIgnoreCase));
-                        if (idx >= 0) _allLibraryReports[idx] = refreshed;
+                        refreshedList.Add((target.GameDir, _scanner.ScanGame(target.GameDir)));
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
                         // 패치 성공 후 재스캔 실패는 실패 건수로 이중 집계하지 않는다
                     }
                 }
+                return refreshedList;
             });
+
+            foreach (var (gameDir, refreshed) in updates)
+            {
+                int idx = _allLibraryReports.FindIndex(r => string.Equals(r.GameDir, gameDir, StringComparison.OrdinalIgnoreCase));
+                if (idx >= 0) _allLibraryReports[idx] = refreshed;
+            }
 
             running = false;
             RefreshLibraryFilter();
@@ -274,6 +290,8 @@ public partial class MainWindowViewModel : ObservableObject
     /// <summary>패치 후 다시 검사한다. 검사 문구가 패치 결과를 덮어쓰지 않게 결과를 마지막에 보여 준다.</summary>
     private async Task RunPatchAsync(Func<PatchResult> patch)
     {
+        if (IsBusy) return;
+        IsBusy = true;
         string message;
         try
         {
@@ -282,6 +300,10 @@ public partial class MainWindowViewModel : ObservableObject
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             message = $"Loader.cfg를 고치지 못했습니다(게임을 끄고 다시 시도): {ex.Message}";
+        }
+        finally
+        {
+            IsBusy = false;
         }
 
         await ScanSingleGameAsync();
@@ -314,14 +336,11 @@ public partial class MainWindowViewModel : ObservableObject
 
     private void RefreshLibraryFilter()
     {
-        FilteredLibraryGames.Clear();
         IEnumerable<GameHarmonyReport> source = OnlyShowConflicts
             ? _allLibraryReports.Where(r => r.NeedsPatch)
             : _allLibraryReports;
 
-        foreach (var item in source)
-            FilteredLibraryGames.Add(item);
-
+        FilteredLibraryGames = new ObservableCollection<GameHarmonyReport>(source);
         OnPropertyChanged(nameof(CanBatchPatch));
     }
 }
